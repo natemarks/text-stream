@@ -1,8 +1,9 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help static check-tools install-tools fmt imports vet lint deadcode vuln cyclo
+.PHONY: help static check-tools install-tools fmt imports vet lint deadcode vuln cyclo git-clean build
 
 CYCLO_MAX ?= 15
+BIN_DIR ?= bin
 GOBIN ?= $(shell go env GOBIN)
 ifeq ($(GOBIN),)
 GO_BIN := $(shell go env GOPATH)/bin
@@ -80,3 +81,18 @@ vuln: ## Run vulnerability checks.
 cyclo: ## Check cyclomatic complexity threshold.
 	@echo "Running cyclomatic complexity check (max $(CYCLO_MAX))..."
 	@$(GO_BIN)/gocyclo -over $(CYCLO_MAX) .
+
+git-clean: ## Fail if git working tree is not clean.
+	@command -v git >/dev/null 2>&1 || { echo "Missing required tool: git"; exit 1; }
+	@git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not a git repository."; exit 1; }
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "Git working tree is not clean. Commit or stash changes before build."; \
+		git status --short; \
+		exit 1; \
+	fi
+
+build: git-clean static ## Build application binaries from clean tree.
+	@mkdir -p $(BIN_DIR)
+	@go build -o $(BIN_DIR)/agent ./cmd/agent
+	@go build -o $(BIN_DIR)/local-engine ./cmd/local-engine
+	@echo "Built binaries in $(BIN_DIR)/"

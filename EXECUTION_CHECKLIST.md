@@ -288,11 +288,46 @@ This checklist translates the implementation plan into concrete, file-by-file ta
 
 ---
 
-## Milestone 8 — Validation gates
+## Milestone 8 — Build versioning from git commit
+
+### Create `internal/version/version.go`
+- [ ] Add build-time version variables:
+  - [ ] `Version` (semantic/tag or `dev`)
+  - [ ] `Commit` (git SHA)
+  - [ ] `BuildDate` (UTC timestamp)
+- [ ] Add helper `func String() string` returning concise version metadata.
+
+### Update `cmd/agent/main.go`
+- [ ] Add `--version` flag (prints version and exits).
+- [ ] Ensure output includes at least `Version` + `Commit`.
+
+### Update `cmd/local-engine/main.go`
+- [ ] Add `--version` flag (prints version and exits).
+- [ ] Ensure output includes at least `Version` + `Commit`.
+
+### Update `Makefile`
+- [ ] Derive commit SHA from git for build target.
+- [ ] Pass ldflags into both binaries, for example:
+  - [ ] `-X github.com/nmarks/text-stream/internal/version.Version=$(VERSION)`
+  - [ ] `-X github.com/nmarks/text-stream/internal/version.Commit=$(COMMIT)`
+  - [ ] `-X github.com/nmarks/text-stream/internal/version.BuildDate=$(BUILD_DATE)`
+- [ ] Keep `build` gated by clean git status (`git-clean`).
+
+### How to test Milestone 8
+- [ ] Build binaries from clean tree: `make build`.
+- [ ] Verify `./bin/agent --version` prints the current git commit SHA.
+- [ ] Verify `./bin/local-engine --version` prints the same commit SHA.
+- [ ] Make a temporary local commit and confirm reported version updates.
+- [ ] Ensure build fails when working tree is dirty (expected behavior).
+
+---
+
+## Milestone 9 — Validation gates and pre-release quality
 
 ### `Makefile`
 - [ ] Ensure `make static` is green.
 - [ ] Add `make test` target for `go test ./...`.
+- [ ] Ensure `make build` (from Milestone 8) remains green after static/test checks.
 
 ### Test execution
 - [ ] Run deterministic integration test: local-engine -> agent -> fake injector.
@@ -303,15 +338,124 @@ This checklist translates the implementation plan into concrete, file-by-file ta
 - [ ] Measure p95 latency in local mode (`< 250ms`).
 - [ ] If either misses, document waiver/risk or block Phase 2.
 
-### How to test Milestone 8
+### How to test Milestone 9
 - [ ] CI/local gate:
   - [ ] `make static`
   - [ ] `go test ./...`
+  - [ ] `make build`
 - [ ] Deterministic integration benchmark:
   - [ ] drive 500 events from local-engine replay fixture
   - [ ] collect outcomes and latency metrics from structured logs
   - [ ] compute success rate and p95 latency from captured data
 - [ ] Manual desktop smoke (one terminal + one editor) and record pass/fail notes.
+
+---
+
+## Milestone 10 — SemVer release automation and installer packaging
+
+### Release tooling recommendation
+- [ ] Use **GoReleaser** as the release orchestrator.
+  - [ ] Reason: one config for cross-builds, archives, checksums, changelog, and GitHub releases.
+- [ ] Use **SemVer git tags** as the source of truth for versions (e.g., `v0.1.0`, `v0.1.1`, `v0.2.0`).
+- [ ] Keep `make` as the operator UX layer (`make release-*` targets), with GoReleaser doing packaging/publishing.
+- [ ] Do **not** add `goversion` as a required tool; use ldflags + tag metadata instead.
+
+### Create `.goreleaser.yaml`
+- [ ] Configure builds for `agent` and `local-engine`.
+- [ ] Inject version metadata via ldflags:
+  - [ ] `Version` from SemVer tag
+  - [ ] `Commit` from git SHA
+  - [ ] `BuildDate` from UTC build time
+- [ ] Configure archives to include:
+  - [ ] `agent` binary
+  - [ ] `local-engine` binary
+  - [ ] `install.sh`
+  - [ ] `README.md` and `LICENSE` (if present)
+- [ ] Produce checksums (`checksums.txt`).
+
+### Create `packaging/install.sh`
+- [ ] Behavior with **no arguments**:
+  - [ ] require `$HOME/bin` to exist
+  - [ ] install binaries there
+  - [ ] fail with actionable message if `$HOME/bin` does not exist
+- [ ] Behavior with `install.sh system`:
+  - [ ] require Linux
+  - [ ] require `sudo`/root
+  - [ ] install to `/usr/local/bin`
+- [ ] Validate source files exist before copy.
+- [ ] Print final installed paths and a quick version check command.
+
+### Update `Makefile`
+- [ ] Add `release-snapshot` target (local dry run):
+  - [ ] `goreleaser release --snapshot --clean`
+- [ ] Add `release-check` target:
+  - [ ] verify clean git tree
+  - [ ] verify current commit is tagged with valid SemVer
+  - [ ] verify required tools (`goreleaser`, `git`, `go`)
+- [ ] Add `release` target:
+  - [ ] depends on `release-check`
+  - [ ] runs `goreleaser release --clean`
+
+### Optional tooling (recommended)
+- [ ] Add changelog automation (`git-cliff` or GoReleaser changelog templates).
+- [ ] Add artifact signing/attestation later (e.g., cosign) once distribution channel is finalized.
+
+### How to test Milestone 10
+- [ ] Tag a test version: `git tag v0.1.0` (or use temp tag on test branch).
+- [ ] Run `make release-snapshot` and inspect generated tarball contents.
+- [ ] Verify tarball includes `install.sh` and both binaries.
+- [ ] Extract tarball and run:
+  - [ ] `./install.sh` with existing `$HOME/bin` -> installs there
+  - [ ] `./install.sh` without `$HOME/bin` -> fails with clear guidance
+  - [ ] `./install.sh system` without sudo -> fails as expected
+  - [ ] `sudo ./install.sh system` on Linux -> installs to `/usr/local/bin`
+- [ ] Verify installed binaries report expected SemVer+commit via `--version`.
+
+---
+
+## Milestone 11 — GitHub release generation and publishing automation
+
+### Extend release pipeline for GitHub publishing
+- [ ] Configure GoReleaser GitHub release publishing (tag-triggered).
+- [ ] Ensure release notes/changelog are generated and attached.
+- [ ] Upload tarballs + checksums to GitHub Release assets.
+- [ ] Ensure archives include `install.sh`, `agent`, and `local-engine`.
+
+### Create/Update CI workflow
+- [ ] Add tag-trigger workflow (e.g., on `v*` tags).
+- [ ] Run pre-publish gates in CI:
+  - [ ] `make static`
+  - [ ] `go test ./...`
+- [ ] Execute `goreleaser release --clean` with GitHub token.
+- [ ] Use least-privilege permissions and pinned action versions.
+
+### Changelog categorization and SemVer bump policy
+- [ ] Enforce categorized entries (from PR labels, commit prefixes, or both):
+  - [ ] `breaking`
+  - [ ] `feat`
+  - [ ] `fix`
+  - [ ] `security`
+  - [ ] `perf`
+  - [ ] `refactor`
+  - [ ] `docs`
+  - [ ] `build/ci/chore`
+- [ ] Define bump rules in release docs/automation:
+  - [ ] any `breaking` => MAJOR
+  - [ ] else any `feat` => MINOR
+  - [ ] else any `fix|security|perf` => PATCH
+  - [ ] docs/build-only => no release unless explicitly requested
+
+### Recommended implementation options
+- [ ] Option A (simpler): enforce Conventional Commits and let changelog tooling group by type.
+- [ ] Option B (PR-centric): enforce GitHub labels and map labels to changelog sections + bump rules.
+- [ ] Add a release-preflight check that fails if uncategorized changes are present.
+
+### How to test Milestone 11
+- [ ] Create a dry-run tag on a test branch and run release workflow in snapshot mode.
+- [ ] Verify generated changelog sections map changes into expected categories.
+- [ ] Verify computed bump decision matches policy.
+- [ ] Verify GitHub release draft includes correct assets and checksums.
+- [ ] Promote draft to published release only after manual validation.
 
 ---
 
