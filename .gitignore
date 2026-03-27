@@ -1,0 +1,43 @@
+# Binaries
+bin/
+*.so
+*.dylib
+
+# Build/test artifacts
+*.test
+*.out
+coverage.out
+cover.out
+
+# Go workspace caches (local-only)
+.gocache/
+
+# Environment/config overrides
+.env
+.env.*
+
+# IDE/editor
+# VS Code: ignore local machine settings, allow shared workspace config
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+
+# IntelliJ/JetBrains: ignore project-local files, allow sharable project code style/run configs
+.idea/*
+!.idea/codeStyles/
+!.idea/inspectionProfiles/
+!.idea/runConfigurations/
+*.iml
+out/
+
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+
+# Local runtime artifacts
+tmp/
+*.sock
